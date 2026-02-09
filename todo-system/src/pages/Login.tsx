@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Form, Input, Button, Card, Space } from 'tdesign-react';
 import { MessagePlugin } from 'tdesign-react';
-import { setUser } from '../utils/auth';
+import { authAPI } from '../api';
+import { setUser, setToken } from '../utils/auth';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -24,40 +25,18 @@ export default function Login() {
 
     setLoading(true);
     try {
-      // 模拟用户数据
-      let userRole = 'basic';
-      if (formData.email.includes('premium2')) {
-        userRole = 'premium2';
-      } else if (formData.email.includes('premium1')) {
-        userRole = 'premium1';
+      const resp = await authAPI.login(formData.email, formData.password);
+      const { user, token } = resp.data;
+      if (token && user) {
+        setToken(token);
+        setUser(user);
+        MessagePlugin.success('登录成功');
+        navigate('/dashboard');
+      } else {
+        MessagePlugin.error('登录失败，未收到有效响应');
       }
-
-      const mockUser = {
-        id: 'mock-user-id',
-        email: formData.email,
-        name: '225020532',
-        role: userRole,
-        subscriptionTier: userRole,
-        coins: userRole === 'premium2' ? 1000 : userRole === 'premium1' ? 500 : 100,
-        streakDays: userRole === 'premium2' ? 5 : userRole === 'premium1' ? 3 : 0,
-        unlockedBadges: userRole === 'premium2' ? ['badge-1', 'badge-2'] : userRole === 'premium1' ? ['badge-1'] : [],
-        unlockedSkins: userRole === 'premium2' ? ['skin-1', 'skin-2'] : [],
-        currentSkin: 'default',
-        createdAt: new Date().toISOString(),
-      };
-
-      console.log('保存用户数据', mockUser);
-
-      localStorage.setItem('todo_token', 'mock-token-' + Date.now());
-      localStorage.setItem('todo_user', JSON.stringify(mockUser));
-      setUser(mockUser);
-
-      console.log('准备跳转到 Dashboard');
-      MessagePlugin.success('登录成功');
-      navigate('/dashboard');
     } catch (error: any) {
-      console.error('登录错误', error);
-      MessagePlugin.error(error.message || '登录失败');
+      MessagePlugin.error(error.response?.data?.message || error.message || '登录失败');
     } finally {
       setLoading(false);
     }

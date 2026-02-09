@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Form, Input, Button, Message, Card, Space } from 'tdesign-react';
 import { authAPI } from '../api';
+import { setToken, setUser } from '../utils/auth';
 
 export default function Register() {
   const navigate = useNavigate();
@@ -31,9 +32,17 @@ export default function Register() {
 
     setLoading(true);
     try {
-      await authAPI.register(formData.email, formData.password, formData.name);
-      Message.success('注册成功，请登录');
-      navigate('/login');
+      const resp = await authAPI.register(formData.email, formData.password, formData.name);
+      const { user, token } = resp.data;
+      if (token && user) {
+        setToken(token);
+        setUser(user);
+        Message.success('注册成功，已自动登录');
+        navigate('/dashboard');
+      } else {
+        Message.success('注册成功，请登录');
+        navigate('/login');
+      }
     } catch (error: any) {
       Message.error(error.response?.data?.message || '注册失败');
     } finally {
