@@ -131,8 +131,8 @@ export default function AppLayout() {
             >
               <Avatar size="medium">{user.name.charAt(0).toUpperCase()}</Avatar>
               <div style={{ textAlign: 'left' }}>
-                <div style={{ fontWeight: '500' }}>{user.name}</div>
-                <div style={{ fontSize: '12px', color: '#666' }}>{getRoleLabel(user.role)}</div>
+                <div style={{ fontWeight: '500', color: '#1890ff' }}>{user.name}</div>
+                <div style={{ fontSize: '12px', color: '#ff6b00' }}>{getRoleLabel(user.role)}</div>
               </div>
             </button>
             <button

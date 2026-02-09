@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { supabase } from '../config/database';
+import db, { generateId } from '../config/database';
 
 const TEST_USERS = [
   {
@@ -28,11 +28,7 @@ async function seedDatabase() {
   for (const testUser of TEST_USERS) {
     try {
       // 检查用户是否已存在
-      const { data: existingUser } = await supabase
-        .from('users')
-        .select('id')
-        .eq('email', testUser.email)
-        .single();
+      const existingUser = db.prepare('SELECT id FROM users WHERE email = ?').get(testUser.email);
 
       if (existingUser) {
         console.log(`用户 ${testUser.email} 已存在，跳过创建`);
@@ -41,29 +37,28 @@ async function seedDatabase() {
 
       // 加密密码
       const hashedPassword = await bcrypt.hash(testUser.password, 10);
+      const userId = generateId();
+      const now = new Date().toISOString();
 
       // 创建用户
-      const { data: user, error } = await supabase
-        .from('users')
-        .insert({
-          email: testUser.email,
-          password: hashedPassword,
-          name: testUser.name,
-          role: testUser.role,
-          coins: testUser.role === 'premium2' ? 1000 : 0,
-          unlocked_skins: ['simple-white'],
-          current_skin: 'simple-white',
-          unlocked_badges: ['beginner'],
-          streak_days: 0,
-          streak_history: [],
-        })
-        .select()
-        .single();
-
-      if (error) {
-        console.error(`创建用户 ${testUser.email} 失败:`, error);
-        continue;
-      }
+      db.prepare(`
+        INSERT INTO users (id, email, password, name, role, coins, unlocked_skins, current_skin, unlocked_badges, streak_days, streak_history, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        userId,
+        testUser.email,
+        hashedPassword,
+        testUser.name,
+        testUser.role,
+        testUser.role === 'premium2' ? 1000 : 0,
+        'simple-white',
+        'simple-white',
+        'beginner',
+        0,
+        '',
+        now,
+        now
+      );
 
       console.log(`✓ 用户 ${testUser.email} 创建成功`);
     } catch (error) {

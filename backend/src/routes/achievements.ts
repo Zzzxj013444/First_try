@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { supabase } from '../config/database';
+import db, { generateId } from '../config/database';
 import { AuthRequest, auth, requireRole } from '../middleware/auth';
 
 const router = Router();
@@ -8,23 +8,19 @@ router.use(auth);
 // 获取成就信息
 router.get('/', async (req: AuthRequest, res) => {
   try {
-    const { data: user, error: userError } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', req.userId)
-      .single();
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId) as any;
 
-    if (userError || !user) {
+    if (!user) {
       return res.status(404).json({ message: '用户不存在' });
     }
 
     // 获取用户的金币交易记录
-    const { data: transactions, error: transError } = await supabase
-      .from('coin_transactions')
-      .select('*')
-      .eq('user_id', req.userId)
-      .order('created_at', { ascending: false })
-      .limit(10);
+    const transactions = db.prepare(`
+      SELECT * FROM coin_transactions
+      WHERE user_id = ?
+      ORDER BY created_at DESC
+      LIMIT 10
+    `).all(req.userId) as any[];
 
     res.json({
       coins: user.coins,
@@ -32,7 +28,7 @@ router.get('/', async (req: AuthRequest, res) => {
       unlockedSkins: user.unlocked_skins,
       currentSkin: user.current_skin,
       streakDays: user.streak_days,
-      recentTransactions: transactions || [],
+      recentTransactions: transactions,
     });
   } catch (error: any) {
     res.status(500).json({ message: error.message });
@@ -43,14 +39,11 @@ router.get('/', async (req: AuthRequest, res) => {
 router.post('/unlock', async (req: AuthRequest, res) => {
   try {
     const { badgeId } = req.body;
+    const now = new Date().toISOString();
 
-    const { data: user, error: userError } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', req.userId)
-      .single();
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId) as any;
 
-    if (userError || !user) {
+    if (!user) {
       return res.status(404).json({ message: '用户不存在' });
     }
 
@@ -81,31 +74,21 @@ router.post('/unlock', async (req: AuthRequest, res) => {
     }
 
     // 解锁徽章
-    const newBadges = [...(user.unlocked_badges || []), badgeId];
+    const newBadges = user.unlocked_badges + ',' + badgeId;
     const newCoins = user.coins - price;
 
-    const { data: updatedUser, error } = await supabase
-      .from('users')
-      .update({
-        unlocked_badges: newBadges,
-        coins: newCoins,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', req.userId)
-      .select()
-      .single();
-
-    if (error) throw error;
+    db.prepare(`
+      UPDATE users
+      SET unlocked_badges = ?, coins = ?, updated_at = ?
+      WHERE id = ?
+    `).run(newBadges, newCoins, now, req.userId);
 
     // 记录金币交易
-    await supabase
-      .from('coin_transactions')
-      .insert({
-        user_id: req.userId,
-        type: 'spent',
-        amount: price,
-        description: `兑换徽章: ${badgeId}`,
-      });
+    const transId = generateId();
+    db.prepare(`
+      INSERT INTO coin_transactions (id, user_id, type, amount, description, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(transId, req.userId, 'spent', price, `兑换徽章: ${badgeId}`, now);
 
     res.json({
       message: '徽章解锁成功',
@@ -121,14 +104,11 @@ router.post('/unlock', async (req: AuthRequest, res) => {
 router.post('/purchase-skin', async (req: AuthRequest, res) => {
   try {
     const { skinId } = req.body;
+    const now = new Date().toISOString();
 
-    const { data: user, error: userError } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', req.userId)
-      .single();
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId) as any;
 
-    if (userError || !user) {
+    if (!user) {
       return res.status(404).json({ message: '用户不存在' });
     }
 
@@ -157,31 +137,21 @@ router.post('/purchase-skin', async (req: AuthRequest, res) => {
     }
 
     // 购买皮肤
-    const newSkins = [...(user.unlocked_skins || []), skinId];
+    const newSkins = user.unlocked_skins + ',' + skinId;
     const newCoins = user.coins - price;
 
-    const { data: updatedUser, error } = await supabase
-      .from('users')
-      .update({
-        unlocked_skins: newSkins,
-        coins: newCoins,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', req.userId)
-      .select()
-      .single();
-
-    if (error) throw error;
+    db.prepare(`
+      UPDATE users
+      SET unlocked_skins = ?, coins = ?, updated_at = ?
+      WHERE id = ?
+    `).run(newSkins, newCoins, now, req.userId);
 
     // 记录金币交易
-    await supabase
-      .from('coin_transactions')
-      .insert({
-        user_id: req.userId,
-        type: 'spent',
-        amount: price,
-        description: `购买主题: ${skinId}`,
-      });
+    const transId = generateId();
+    db.prepare(`
+      INSERT INTO coin_transactions (id, user_id, type, amount, description, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(transId, req.userId, 'spent', price, `购买主题: ${skinId}`, now);
 
     res.json({
       message: '皮肤购买成功',
@@ -197,14 +167,11 @@ router.post('/purchase-skin', async (req: AuthRequest, res) => {
 router.post('/activate-skin', async (req: AuthRequest, res) => {
   try {
     const { skinId } = req.body;
+    const now = new Date().toISOString();
 
-    const { data: user, error: userError } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', req.userId)
-      .single();
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId) as any;
 
-    if (userError || !user) {
+    if (!user) {
       return res.status(404).json({ message: '用户不存在' });
     }
 
@@ -214,17 +181,11 @@ router.post('/activate-skin', async (req: AuthRequest, res) => {
     }
 
     // 激活皮肤
-    const { data: updatedUser, error } = await supabase
-      .from('users')
-      .update({
-        current_skin: skinId,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', req.userId)
-      .select()
-      .single();
-
-    if (error) throw error;
+    db.prepare(`
+      UPDATE users
+      SET current_skin = ?, updated_at = ?
+      WHERE id = ?
+    `).run(skinId, now, req.userId);
 
     res.json({
       message: '皮肤已激活',
