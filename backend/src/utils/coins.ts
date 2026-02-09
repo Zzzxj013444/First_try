@@ -1,5 +1,5 @@
 import { Task } from '../types';
-import { supabase } from '../config/database';
+import db from '../config/database';
 
 export const calculateCoins = (task: Task): number => {
   // 基础奖励
@@ -28,24 +28,24 @@ export const calculateCoins = (task: Task): number => {
 };
 
 export const checkStreak = async (userId: string): Promise<boolean> => {
-  const { data: tasks } = await supabase
-    .from('tasks')
-    .select('completed_at')
-    .eq('user_id', userId)
-    .eq('status', 'completed')
-    .order('completed_at', { ascending: false })
-    .limit(10);
+  const tasks = db.prepare(`
+    SELECT completed_at
+    FROM tasks
+    WHERE user_id = ? AND status = 'completed'
+    ORDER BY completed_at DESC
+    LIMIT 10
+  `).all(userId) as any[];
 
   if (!tasks || tasks.length < 5) return false;
 
-  const completedDates = tasks.map(t => 
+  const completedDates = tasks.map(t =>
     new Date(t.completed_at).toISOString().split('T')[0]
   );
 
   // 检查最近5天是否每天有完成记录
   const last5Days: string[] = [];
   const today = new Date();
-  
+
   for (let i = 0; i < 5; i++) {
     const date = new Date(today);
     date.setDate(date.getDate() - i);

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { supabase } from '../config/database';
+import db, { generateId } from '../config/database';
 import { AuthRequest, auth } from '../middleware/auth';
 
 const router = Router();
@@ -8,13 +8,7 @@ router.use(auth);
 // 获取标签列表
 router.get('/', async (req: AuthRequest, res) => {
   try {
-    const { data: tags, error } = await supabase
-      .from('tags')
-      .select('*')
-      .eq('user_id', req.userId)
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
+    const tags = db.prepare('SELECT * FROM tags WHERE user_id = ? ORDER BY created_at DESC').all(req.userId) as any[];
 
     res.json(tags.map(tag => ({
       id: tag.id,
@@ -33,19 +27,15 @@ router.get('/', async (req: AuthRequest, res) => {
 router.post('/', async (req: AuthRequest, res) => {
   try {
     const { name, color, icon } = req.body;
+    const now = new Date().toISOString();
 
-    const { data: tag, error } = await supabase
-      .from('tags')
-      .insert({
-        user_id: req.userId,
-        name,
-        color: color || '#0052D9',
-        icon: icon || '🏷️',
-      })
-      .select()
-      .single();
+    const tagId = generateId();
+    db.prepare(`
+      INSERT INTO tags (id, user_id, name, color, icon, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(tagId, req.userId, name, color || '#0052D9', icon || '🏷️', now);
 
-    if (error) throw error;
+    const tag = db.prepare('SELECT * FROM tags WHERE id = ?').get(tagId) as any;
 
     res.status(201).json({
       id: tag.id,
@@ -65,19 +55,17 @@ router.put('/:id', async (req: AuthRequest, res) => {
   try {
     const { name, color, icon } = req.body;
 
-    const { data: tag, error } = await supabase
-      .from('tags')
-      .update({
-        name,
-        color,
-        icon,
-      })
-      .eq('id', req.params.id)
-      .eq('user_id', req.userId)
-      .select()
-      .single();
+    db.prepare(`
+      UPDATE tags
+      SET name = ?, color = ?, icon = ?
+      WHERE id = ? AND user_id = ?
+    `).run(name, color, icon, req.params.id, req.userId);
 
-    if (error) throw error;
+    const tag = db.prepare('SELECT * FROM tags WHERE id = ?').get(req.params.id) as any;
+
+    if (!tag) {
+      return res.status(404).json({ message: '标签不存在' });
+    }
 
     res.json({
       id: tag.id,
@@ -95,14 +83,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
 // 删除标签
 router.delete('/:id', async (req: AuthRequest, res) => {
   try {
-    const { error } = await supabase
-      .from('tags')
-      .delete()
-      .eq('id', req.params.id)
-      .eq('user_id', req.userId);
-
-    if (error) throw error;
-
+    db.prepare('DELETE FROM tags WHERE id = ? AND user_id = ?').run(req.params.id, req.userId);
     res.json({ message: '标签已删除' });
   } catch (error: any) {
     res.status(500).json({ message: error.message });
